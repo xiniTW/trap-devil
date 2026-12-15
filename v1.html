@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Planet Devil (version simple)</title>
+<style>
+  body{margin:0;background:#150a1a;color:#fff;font-family:sans-serif;text-align:center}
+  canvas{max-width:100%;display:none}
+</style>
+</head>
+<body>
+
+<!-- ===== PARTIE 1 : LA PAGE (le menu du pseudo + le canvas du jeu) ===== -->
+<div id="menu">
+  <h1>PLANET DEVIL</h1>
+  <input id="pseudo" placeholder="Ton pseudo" maxlength="12">
+  <button onclick="commencer()">Jouer</button>
+</div>
+<canvas id="c" width="800" height="440"></canvas>
+
+<script>
+// ===== PARTIE 2 : RÉGLAGES =====
+const T = 40;            // taille d'une case en pixels (20 colonnes x 11 lignes)
+const GRAVITE = 0.55;    // force qui tire vers le bas
+const VITESSE = 4;       // vitesse gauche/droite
+const SAUT = -11;        // force du saut (négatif = vers le haut)
+
+// ===== PARTIE 3 : LES NIVEAUX =====
+// Chaque niveau = 11 lignes de 20 caractères. Pour créer un niveau, copie-colle et modifie !
+//  #  mur            ^  pique visible       f  faux sol (disparaît quand tu marches dessus)
+//  s  pique caché (apparaît quand tu t'approches)       m  pique qui court après toi
+//  P  départ         E  sortie
+const NIVEAUX = [
+  [ // Niveau 1 : un pique tout simple
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    ".P.......^......E...",
+    "####################"
+  ],
+  [ // Niveau 2 : faux sol + pique caché
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    ".P.......s.......E..",
+    "####fff#############"
+  ],
+  [ // Niveau 3 : un pique qui bouge
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    ".P.....m.........E..",
+    "####################"
+  ],
+  [ // Niveau 4 : tout mélangé
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    ".P....s...m.....^.E.",
+    "#########fff########"
+  ],
+  [ // Niveau 5 : des plateformes en hauteur
+    "....................",
+    "....................",
+    "....................",
+    "...................E",
+    ".................###",
+    "..............s.....",
+    ".............###....",
+    "....................",
+    "........###.........",
+    ".P.....^^...........",
+    "####################"
+  ]
+];
+
+// ===== PARTIE 4 : LES VARIABLES (la "mémoire" du jeu) =====
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const touches = {};             // quelles touches sont appuyées
+let scene = "pseudo";           // "pseudo", "carte" ou "jeu"
+let pseudo = localStorage.getItem("pseudo") || "";
+let debloque = 1;               // nombre de niveaux débloqués
+let choix = 0;                  // niveau sélectionné sur la carte
+let meilleurs = {};             // meilleurs temps par niveau
+
+let niveau = 0, grille, joueur, mobiles, miettes = [];
+let frames, demarre, morts, derniereMort, timerMort, timerFin;
+
+document.getElementById("pseudo").value = pseudo;
+
+// ===== PARTIE 5 : OUTILS =====
+// Appelle la fonction f pour chaque case de la grille
+function pour(f) {
+  for (let r = 0; r < 11; r++)
+    for (let c = 0; c < 20; c++) f(r, c, grille[r][c]);
+}
+// Est-ce que deux rectangles se touchent ?
+function touche(x1, y1, w1, h1, x2, y2, w2, h2) {
+  return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+}
+// Le point (x,y) est-il dans un bloc solide ?
+function solide(x, y) {
+  const c = Math.floor(x / T), r = Math.floor(y / T);
+  if (c < 0 || c >= 20) return true;      // les bords gauche/droite sont des murs
+  if (r < 0 || r >= 11) return false;
+  return grille[r][c] == "#" || grille[r][c] == "f";
+}
+// Le joueur (22x30) touche-t-il un bloc ? On teste ses 4 coins
+function collision(x, y) {
+  return solide(x, y) || solide(x + 21, y) || solide(x, y + 29) || solide(x + 21, y + 29);
+}
+// Petits morceaux qui volent (explosion, poussière)
+function explosion(x, y, n, couleur) {
+  for (let i = 0; i < n; i++)
+    miettes.push({ x, y, vx: Math.random() * 8 - 4, vy: Math.random() * -6, vie: 40, couleur });
+}
+
+// ===== PARTIE 6 : CHARGER UN NIVEAU =====
+function chargerNiveau(n) {
+  niveau = n;
+  grille = NIVEAUX[n].map(ligne => ligne.split(""));
+  mobiles = [];
+  pour((r, c, ch) => {
+    if (ch == "P") { joueur = { x: c * T + 9, y: r * T + 10, vx: 0, vy: 0, auSol: false, dir: 1 }; grille[r][c] = "."; }
+    if (ch == "m") { mobiles.push({ x: c * T, y: r * T, actif: false }); grille[r][c] = "."; }
+  });
+  // Piège ALÉATOIRE : un pique caché à un endroit différent à chaque essai
+  const sortie = grille[9].indexOf("E");
+  const libres = [];
+  for (let c = 5; c < 20; c++)
+    if (grille[9][c] == "." && grille[10][c] == "#" && Math.abs(c - sortie) > 2 &&
+        // pas de piège à moins de 3 cases d'un trou (sinon le niveau est impossible)
+        [-3, -2, -1, 1, 2, 3].every(d => c + d > 19 || grille[10][c + d] == "#")) libres.push(c);
+  if (libres.length && mobiles.length == 0) grille[9][libres[Math.floor(Math.random() * libres.length)]] = "s";
+
+  frames = 0; demarre = false; timerMort = 0; timerFin = 0;
+}
+function lancerNiveau(n) {
+  morts = 0; derniereMort = null;
+  chargerNiveau(n);
+  scene = "jeu";
+}
+function mourir() {
+  if (timerMort > 0) return;
+  morts++;
+  derniereMort = frames / 60;
+  timerMort = 50;                          // on attend 50 images puis on recommence
+  explosion(joueur.x + 11, joueur.y + 15, 40, "#ffd34d");
+}
+
+// ===== PARTIE 7 : METTRE À JOUR LE JEU (appelé 60 fois par seconde) =====
+function mettreAJour() {
+  // Les miettes bougent toujours
+  miettes.forEach(m => { m.x += m.vx; m.y += m.vy; m.vy += 0.3; m.vie--; });
+  miettes = miettes.filter(m => m.vie > 0);
+
+  if (timerMort > 0) { if (--timerMort == 0) chargerNiveau(niveau); return; }
+  if (timerFin > 0) { if (--timerFin == 0) scene = "carte"; return; }
+
+  const j = joueur;
+
+  // --- 7a. Lire les touches ---
+  const gauche = touches.ArrowLeft || touches.KeyA || touches.KeyQ;
+  const droite = touches.ArrowRight || touches.KeyD;
+  const sauter = touches.Space || touches.ArrowUp || touches.KeyW || touches.KeyZ;
+  const dir = (droite ? 1 : 0) - (gauche ? 1 : 0);
+  if (dir || sauter) demarre = true;       // le chrono démarre au premier mouvement
+  if (demarre) frames++;
+  j.vx = dir * VITESSE;
+  if (dir) j.dir = dir;
+  if (sauter && j.auSol) { j.vy = SAUT; explosion(j.x + 11, j.y + 30, 5, "#22d3ee"); }
+  j.vy += GRAVITE;
+
+  // --- 7b. Déplacer + collisions (d'abord en x, ensuite en y) ---
+  j.x += j.vx;
+  while (collision(j.x, j.y)) j.x -= Math.sign(j.vx);
+  j.y += j.vy;
+  j.auSol = false;
+  if (collision(j.x, j.y)) {
+    const sens = Math.sign(j.vy);
+    while (collision(j.x, j.y)) j.y -= sens;
+    if (sens > 0) j.auSol = true;          // on a touché le sol
+    j.vy = 0;
+  }
+  if (j.y > 460) mourir();                 // tombé dans la lave
+
+  // --- 7c. Faux sol : disparaît quand on marche dessus ---
+  const r = Math.floor((j.y + 31) / T), c = Math.floor((j.x + 11) / T);
+  if (j.auSol && grille[r] && grille[r][c] == "f") grille[r][c] = ".";
+
+  // --- 7d. Piques et sortie ---
+  pour((r, c, ch) => {
+    const x = c * T, y = r * T;
+    if (ch == "s" && Math.abs(j.x + 11 - (x + 20)) < 60) grille[r][c] = "^";   // le pique caché apparaît !
+    if (ch == "^" && touche(j.x, j.y, 22, 30, x + 8, y + 16, 24, 24)) mourir();
+    if (ch == "E" && touche(j.x, j.y, 22, 30, x + 8, y + 2, 24, 38)) gagner();
+  });
+
+  // --- 7e. Piques qui bougent : ils foncent vers toi quand tu es proche ---
+  mobiles.forEach(m => {
+    if (!m.actif && Math.abs(j.x - m.x) < 190) { m.actif = true; m.sens = Math.sign(j.x - m.x); }
+    if (m.actif) m.x += m.sens * 2.5;   // il fonce tout droit (plus petit = plus lent)
+    if (touche(j.x, j.y, 22, 30, m.x + 8, m.y + 16, 24, 24)) mourir();
+  });
+}
+function gagner() {
+  if (timerFin > 0 || timerMort > 0) return;
+  const temps = frames / 60;
+  if (!meilleurs[niveau] || temps < meilleurs[niveau]) meilleurs[niveau] = temps;
+  if (niveau + 1 < NIVEAUX.length) debloque = Math.max(debloque, niveau + 2);
+  choix = Math.min(niveau + 1, debloque - 1);
+  timerFin = 120;
+}
+
+// ===== PARTIE 8 : DESSINER =====
+// Le décor : planète qui explose + lave
+function dessinerDecor(t) {
+  let fond = ctx.createLinearGradient(0, 0, 0, 440);
+  fond.addColorStop(0, "#0a0614"); fond.addColorStop(1, "#3a0c0a");
+  ctx.fillStyle = fond; ctx.fillRect(0, 0, 800, 440);
+
+  // la planète
+  ctx.fillStyle = "#4a1a16";
+  ctx.beginPath(); ctx.arc(560, 215, 150, 0, 6.28); ctx.fill();
+  // les fissures de lave (elles clignotent)
+  ctx.strokeStyle = "#ff7a1a"; ctx.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(t * 2 + i);
+    ctx.beginPath(); ctx.moveTo(560, 215);
+    ctx.lineTo(560 + Math.cos(i) * 150, 215 + Math.sin(i) * 150); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // les morceaux qui s'éloignent de la planète
+  ctx.fillStyle = "#ff6a2b";
+  for (let i = 0; i < 12; i++) {
+    const d = 170 + ((t * 30 + i * 40) % 200), a = i * 0.9;
+    ctx.fillRect(560 + Math.cos(a) * d, 215 + Math.sin(a) * d, 8, 8);
+  }
+  // la lave en bas (vague)
+  ctx.fillStyle = "#ff6a1a"; ctx.beginPath(); ctx.moveTo(0, 440);
+  for (let x = 0; x <= 800; x += 20) ctx.lineTo(x, 425 + Math.sin(x * 0.03 + t * 2) * 5);
+  ctx.lineTo(800, 440); ctx.fill();
+}
+function dessinerPique(x, y) {
+  ctx.fillStyle = "#ff3b5c";
+  ctx.beginPath(); ctx.moveTo(x + 6, y + 40); ctx.lineTo(x + 20, y + 12); ctx.lineTo(x + 34, y + 40); ctx.fill();
+}
+function dessinerJoueur(t) {
+  const j = joueur, cx = j.x + 11, bas = j.y + 30 + Math.sin(t * 6) * 1.5; // le hoverboard flotte
+  ctx.fillStyle = "rgba(80,240,255,.35)";                       // lueur sous le hoverboard
+  ctx.beginPath(); ctx.ellipse(cx, bas + 6, 20, 6, 0, 0, 6.28); ctx.fill();
+  ctx.fillStyle = "#22d3ee"; ctx.fillRect(cx - 17, bas - 3, 34, 5);   // la planche
+  ctx.fillStyle = "#ffd34d"; ctx.fillRect(j.x, j.y, 22, 24);          // le corps
+  ctx.fillStyle = "#111";                                             // les yeux
+  ctx.fillRect(cx + j.dir * 3 - 4, j.y + 6, 3, 4);
+  ctx.fillRect(cx + j.dir * 3 + 2, j.y + 6, 3, 4);
+}
+function dessinerJeu(t) {
+  dessinerDecor(t);
+  pour((r, c, ch) => {
+    const x = c * T, y = r * T;
+    if (ch == "#" || ch == "f") {                 // "f" a le même dessin que "#" : c'est le piège !
+      ctx.fillStyle = "#2a1a30"; ctx.fillRect(x, y, T, T);
+      ctx.fillStyle = "#ff6a2b"; ctx.fillRect(x, y, T, 3);
+    }
+    if (ch == "^") dessinerPique(x, y);           // "s" n'est pas dessiné : il est caché
+    if (ch == "E") { ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 3; ctx.strokeRect(x + 8, y + 2, 24, 38); }
+  });
+  mobiles.forEach(m => dessinerPique(m.x, m.y));
+  if (timerMort == 0) dessinerJoueur(t);
+  miettes.forEach(m => { ctx.fillStyle = m.couleur; ctx.fillRect(m.x, m.y, 4, 4); });
+
+  // Affichage : pseudo, chrono, morts
+  ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.font = "16px sans-serif";
+  ctx.fillText(pseudo + " - Niveau " + (niveau + 1), 12, 24);
+  ctx.fillText("Morts : " + morts, 12, 44);
+  if (derniereMort !== null) ctx.fillText("Dernière mort : " + derniereMort.toFixed(2) + " s", 12, 64);
+  ctx.textAlign = "center"; ctx.font = "bold 28px sans-serif"; ctx.fillStyle = "#ffd34d";
+  ctx.fillText((frames / 60).toFixed(2) + " s", 400, 32);
+  if (timerMort > 0) { ctx.fillStyle = "#ff4d2b"; ctx.font = "bold 34px sans-serif"; ctx.fillText("Mort à " + derniereMort.toFixed(2) + " s", 400, 220); }
+  if (timerFin > 0) { ctx.fillStyle = "#22d3ee"; ctx.font = "bold 34px sans-serif"; ctx.fillText("Niveau terminé ! " + (frames / 60).toFixed(2) + " s", 400, 220); }
+}
+function dessinerCarte(t) {
+  dessinerDecor(t);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "bold 30px sans-serif";
+  ctx.fillText("Choisis un niveau, " + pseudo, 400, 70);
+  for (let i = 0; i < NIVEAUX.length; i++) {
+    const x = 50 + i * 145, y = 170, ouvert = i < debloque;
+    ctx.fillStyle = ouvert ? "#ff6a2b" : "#2a1a30"; ctx.fillRect(x, y, 100, 100);
+    if (i == choix) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.strokeRect(x - 4, y - 4, 108, 108); }
+    ctx.fillStyle = "#1a0a05"; ctx.font = "bold 40px sans-serif"; ctx.fillText(ouvert ? i + 1 : "X", x + 50, y + 65);
+    if (meilleurs[i]) { ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif"; ctx.fillText(meilleurs[i].toFixed(1) + " s", x + 50, y + 125); }
+  }
+  ctx.fillStyle = "#fff"; ctx.font = "16px sans-serif";
+  ctx.fillText("Flèches + Entrée, ou clique sur un niveau", 400, 400);
+}
+
+// ===== PARTIE 9 : CLAVIER ET SOURIS =====
+document.addEventListener("keydown", e => {
+  touches[e.code] = true;
+  if (scene == "pseudo") return;
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+  if (scene == "carte") {
+    if (e.code == "ArrowRight") choix = Math.min(choix + 1, debloque - 1);
+    if (e.code == "ArrowLeft") choix = Math.max(choix - 1, 0);
+    if (e.code == "Enter" || e.code == "Space") lancerNiveau(choix);
+  }
+  if (scene == "jeu" && e.code == "Escape") scene = "carte";
+});
+document.addEventListener("keyup", e => touches[e.code] = false);
+canvas.addEventListener("click", e => {
+  if (scene != "carte") return;
+  const b = canvas.getBoundingClientRect();
+  const mx = (e.clientX - b.left) * 800 / b.width, my = (e.clientY - b.top) * 440 / b.height;
+  for (let i = 0; i < debloque; i++)
+    if (mx > 50 + i * 145 && mx < 150 + i * 145 && my > 170 && my < 270) lancerNiveau(i);
+});
+function commencer() {                          // bouton "Jouer"
+  pseudo = document.getElementById("pseudo").value.trim() || "Anonyme";
+  localStorage.setItem("pseudo", pseudo);       // on garde le pseudo
+  document.getElementById("menu").style.display = "none";
+  canvas.style.display = "block";
+  scene = "carte";
+}
+
+// ===== PARTIE 10 : LA BOUCLE PRINCIPALE =====
+// On met à jour 60 fois par seconde (même sur un écran 144 Hz), puis on dessine
+let dernier = 0, reste = 0;
+function boucle(temps) {
+  reste += Math.min(temps - dernier, 100); dernier = temps;
+  while (reste >= 16.67) { reste -= 16.67; if (scene == "jeu") mettreAJour(); }
+  const t = temps / 1000;
+  if (scene == "carte") dessinerCarte(t);
+  if (scene == "jeu") dessinerJeu(t);
+  requestAnimationFrame(boucle);
+}
+requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
+
