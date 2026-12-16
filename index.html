@@ -2,11 +2,11 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Planet Devil v5.4</title>
+<title>Planet Devil v5.5</title>
 <style>
   body{margin:0;background:#150a1a;color:#fff;font-family:sans-serif;text-align:center}
   canvas{max-width:100%;display:block}
-  #jeu{position:relative;width:min(100vw, 181.8vh);margin:auto}   /* le jeu remplit l'écran en gardant ses proportions */
+  #jeu{position:relative;width:min(100vw, 177.78vh);margin:auto}   /* le jeu remplit l'écran en gardant ses proportions */
   #saisie{display:none;position:absolute;left:27.36%;top:44.7%;width:45.4%;height:10.35%}
   #saisie input{width:100%;height:100%;box-sizing:border-box;background:transparent;border:none;outline:none;color:#fff;font-family:"Chakra Petch","Trebuchet MS",sans-serif;font-weight:700;text-transform:uppercase;padding:0 3% 0 11%;caret-color:#22d3ee}
   input,button{font-size:20px;padding:8px 14px;border-radius:8px;border:2px solid #ff6a2b}
@@ -18,7 +18,7 @@
 
 <!-- ===== PARTIE 1 : LA PAGE (le menu du pseudo + le canvas du jeu) ===== -->
 <div id="jeu">
-  <canvas id="c" width="800" height="440"></canvas>
+  <canvas id="c" width="1920" height="1080"></canvas>
   <!-- cette zone apparaît seulement quand on choisit "Nouvelle partie" -->
   <div id="saisie"><input id="pseudo" placeholder="TON PSEUDO" maxlength="16" autocomplete="off" spellcheck="false"></div>
 </div>
@@ -309,7 +309,7 @@ function gagner() {
 
 // ===== PARTIE 8 : DESSINER (le design de Figma) =====
 // Les écrans (menu, pseudo, carte...) sont dessinés dans le repère du design : 826 x 454
-const K = 800 / 826;
+const K = 800 / 826, KY = 450 / 454;      // le jeu fait 800 x 450 (16:9) ; le design Figma fait 826 x 454
 const FONT = '"Chakra Petch","Trebuchet MS",sans-serif';
 const ETOILES = Array.from({ length: 40 }, () => [Math.random() * 826, Math.random() * 454, 1 + Math.random() * 1.5]);
 const MOTS = ["Réveil brutal", "Le sol ment", "La croûte craque", "Tout se mélange", "Dernière ascension", "Murs menteurs", "Double danger", "Le vide", "Escalier fantôme", "Le grand saut"];
@@ -354,14 +354,14 @@ function fondEcran(t) {                          // fond violet des menus
 function dessinerDecor(t, px) {
   const H = THEMES[arcActuel], img = IMAGES["fond" + arcActuel];
   const g = ctx.createLinearGradient(0, 0, 0, 90); g.addColorStop(0, H.ciel[0]); g.addColorStop(1, H.ciel[1]);   // le ciel du haut (sous le HUD)
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 800, 440);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 800, 450);
   if (img && img.complete) {                                      // l'illustration de l'arc, avec un petit effet de profondeur
-    ctx.drawImage(img, -20 - ((px || 400) - 400) * 0.04, 84, 840, 356);
-    ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(0, 0, 800, 440);   // on assombrit pour bien voir le jeu
+    ctx.drawImage(img, -20 - ((px || 400) - 400) * 0.04, 84, 840, 366);
+    ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(0, 0, 800, 450);   // on assombrit pour bien voir le jeu
   }
-  ctx.fillStyle = H.lave; ctx.beginPath(); ctx.moveTo(0, 440);    // le liquide qui ondule en bas (dans les trous)
+  ctx.fillStyle = H.lave; ctx.beginPath(); ctx.moveTo(0, 450);    // le liquide qui ondule en bas (dans les trous)
   for (let x = 0; x <= 800; x += 20) ctx.lineTo(x, 418 + Math.sin(x * 0.03 + t * 2) * 4);
-  ctx.lineTo(800, 440); ctx.fill();
+  ctx.lineTo(800, 450); ctx.fill();
 }
 // Les cases du niveau
 function dessinerBloc(x, y, dessus) {
@@ -446,12 +446,12 @@ function dessinerJeu(t) {
   coeurs.forEach(h => { if (!h.pris) texte("♥", h.x, h.y + 9 + Math.sin(t * 4 + h.x) * 3, 26, THEMES[arcActuel].coeurs[1], "center", true); });   // coeur bonus
   if (timerMort == 0) dessinerJoueur(t);
   miettes.forEach(m => { ctx.fillStyle = m.couleur; ctx.fillRect(m.x, m.y, 4, 4); });
-  ctx.save(); ctx.scale(K, K); dessinerHUD(); ctx.restore();
+  ctx.save(); ctx.scale(K, KY); dessinerHUD(); ctx.restore();
 }
 // ----- Menu, pseudo, carte, game over, classement -----
 function boutonsMenu() { return sauvegarde ? ["CONTINUER", "NOUVELLE PARTIE", "CLASSEMENT"] : ["NOUVELLE PARTIE", "CLASSEMENT"]; }
 function dessinerMenu(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   const m = IMAGES.mascotte;
   if (m && m.complete) ctx.drawImage(m, 15, 38 + Math.sin(t * 2) * 5, 417, 394);   // la mascotte flotte
   ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.fillRect(434, 35, 1, 375);
@@ -469,11 +469,11 @@ function dessinerMenu(t) {
   if (sauvegarde) texte("Sauvegarde : " + sauvegarde.pseudo + " · Niveau " + sauvegarde.debloque, 466, 384, 11.5, "#c9b8d8");
   ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(466, 404, 306, 1);
   texte("PLANÈTE EN RUPTURE", 466, 425, 9, "#9a88b0", "left", true, 2);
-  texte("v5.4", 772, 425, 11, "#fff", "right", true);
+  texte("v5.5", 772, 425, 11, "#fff", "right", true);
   ctx.restore();
 }
 function dessinerPseudo(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   document.getElementById("pseudo").style.fontSize = (canvas.clientWidth / 826 * 18) + "px";   // le champ HTML suit la taille du jeu
   texte("← MENU", 27, 36, 12, "#fff", "left", true, 1.5);
   texte("01 / PROFIL PILOTE", 789, 36, 11, "#c9b8d8", "right", true, 1.5);
@@ -492,7 +492,7 @@ function dessinerPseudo(t) {
   ctx.restore();
 }
 function dessinerCarte(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   const a0 = arc * 5, finis = Object.keys(meilleurs).filter(n => n >= a0 && n < a0 + PAR_ARC).length;
   texte("← ARCS", 27, 36, 12, "#fff", "left", true, 1.5);
   texte("ARC 0" + (arc + 1) + " / " + ARCS[arc], 48, 69, 11, "#22d3ee", "left", true, 2);
@@ -522,7 +522,7 @@ function dessinerCarte(t) {
   ctx.restore();
 }
 function dessinerGameOver(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   boite(200, 120, 426, 200, 16, "rgba(24,12,38,.92)", "#ff3b6a", 2);
   texte("⚠ PLUS DE VIES", 413, 166, 11, "#ff6a8a", "center", true, 3);
   ctx.shadowColor = "#f03"; ctx.shadowBlur = 20;
@@ -533,7 +533,7 @@ function dessinerGameOver(t) {
   ctx.restore();
 }
 function dessinerClassement(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   const liste = classement.filter(e => e.arc == arcVue);          // seulement l'arc affiché
   texte("← MENU", 27, 36, 12, "#fff", "left", true, 1.5);
   texte("ARC 0" + (arcVue + 1) + " / " + ARCS[arcVue], 48, 69, 11, "#22d3ee", "left", true, 2);
@@ -552,7 +552,7 @@ function dessinerClassement(t) {
 }
 
 function dessinerArcs(t) {
-  ctx.save(); ctx.scale(K, K); fondEcran(t);
+  ctx.save(); ctx.scale(K, KY); fondEcran(t);
   texte("← MENU", 27, 36, 12, "#fff", "left", true, 1.5);
   texte("UNIVERS / 03 ARCS", 48, 69, 11, "#22d3ee", "left", true, 2);
   texte("Choisis un arc", 47, 112, 36, "#fff", "left", true);
@@ -624,7 +624,7 @@ document.addEventListener("keydown", e => {
 document.addEventListener("keyup", e => touches[e.code] = false);
 canvas.addEventListener("click", e => {
   const b = canvas.getBoundingClientRect(), k = 826 / b.width;
-  const x = (e.clientX - b.left) * k, y = (e.clientY - b.top) * k;      // position du clic dans le repère du design
+  const x = (e.clientX - b.left) * k, y = (e.clientY - b.top) * 454 / b.height;      // position du clic dans le repère du design
   if (scene == "classement") { scene = "menu"; return; }
   if (scene == "menu") {
     boutonsMenu().forEach((nom, i) => { if (x > 466 && x < 772 && y > 196 + i * 54 && y < 241 + i * 54) choisirMenu(i); });
@@ -674,11 +674,10 @@ window.addEventListener("load", () => {
 });
 
 // ===== PARTIE 9c : QUALITÉ D'IMAGE =====
-// Le jeu est dessiné en 800 x 440, mais le canvas est agrandi pour avoir autant de pixels que ton écran (net, même en Retina)
+// Le jeu est dessiné en 800 x 450 puis agrandi x2.4 : le canvas fait donc exactement 1920 x 1080 (Full HD, 16:9)
 function ajusterQualite() {
-  const w = Math.min(Math.round(canvas.clientWidth * (window.devicePixelRatio || 1)), 2400);   // 2400 max pour rester fluide
-  if (w > 0 && canvas.width != w) { canvas.width = w; canvas.height = Math.round(w * 440 / 800); }
-  ctx.setTransform(canvas.width / 800, 0, 0, canvas.width / 800, 0, 0);
+  if (canvas.width != 1920) { canvas.width = 1920; canvas.height = 1080; }
+  ctx.setTransform(2.4, 0, 0, 2.4, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
 }
 
