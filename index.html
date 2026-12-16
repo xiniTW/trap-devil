@@ -2,11 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Planet Devil v5.4</title>
+<title>Planet Devil v5.7</title>
 <style>
-  body{margin:0;background:#150a1a;color:#fff;font-family:sans-serif;text-align:center}
-  canvas{max-width:100%;display:block}
-  #jeu{position:relative;max-width:800px;margin:auto}
+  html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#080510;color:#fff;font-family:sans-serif;text-align:center}
+  /* Plein écran : le jeu remplit la fenêtre en gardant ses proportions (800x440), centré, avec des bandes sombres si besoin */
+  #jeu{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:flex;justify-content:center;align-items:center}
+  #ecran{position:relative;width:min(100vw,181.8182vh);width:min(100vw,181.8182dvh);height:min(100vh,55vw);height:min(100dvh,55vw)}
+  canvas{width:100%;height:100%;display:block}
   #saisie{display:none;position:absolute;left:27.36%;top:44.7%;width:45.4%;height:10.35%}
   #saisie input{width:100%;height:100%;box-sizing:border-box;background:transparent;border:none;outline:none;color:#fff;font-family:"Chakra Petch","Trebuchet MS",sans-serif;font-weight:700;text-transform:uppercase;padding:0 3% 0 11%;caret-color:#22d3ee}
   input,button{font-size:20px;padding:8px 14px;border-radius:8px;border:2px solid #ff6a2b}
@@ -19,11 +21,11 @@
 <body>
 
 <!-- ===== PARTIE 1 : LA PAGE (le menu du pseudo + le canvas du jeu) ===== -->
-<div id="jeu">
+<div id="jeu"><div id="ecran">
   <canvas id="c" width="800" height="440"></canvas>
   <!-- cette zone apparaît seulement quand on choisit "Nouvelle partie" -->
   <div id="saisie"><input id="pseudo" placeholder="TON PSEUDO" maxlength="16" autocomplete="off" spellcheck="false"></div>
-</div>
+</div></div>
 
 <script>
 // ===== PARTIE 2 : RÉGLAGES =====
@@ -35,11 +37,12 @@ const SAUT = -11;        // force du saut (négatif = vers le haut)
 // ===== PARTIE 3 : LES NIVEAUX (créés au hasard, mais toujours faisables) =====
 // 3 arcs x 10 niveaux. Chaque niveau est fabriqué par genererNiveau() avec des pièges tirés au sort.
 const PAR_ARC = 10;
-const NIVEAUX = Array.from({ length: PAR_ARC * 3 }, (_, n) => n);     // juste la liste des numéros de niveau
+const NIVEAUX = Array.from({ length: PAR_ARC * 4 }, (_, n) => n);     // juste la liste des numéros de niveau
 const ALEATOIRE_A_CHAQUE_ESSAI = true;                               // false = le même niveau à chaque essai
 function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // Lettres : # mur | ^ pique | f faux sol | s pique caché | m pique qui court | g mur fantôme | v sol qui disparaît | d pique du plafond | P départ | E sortie | X fausse porte
 function genererNiveau(n) {
+  if (Math.floor(n / PAR_ARC) >= 3) return genererNiveauDouble(n);   // arc 4 : niveaux à DOUBLE SAUT
   const alea = ALEATOIRE_A_CHAQUE_ESSAI ? Math.random : mulberry32(n * 7919 + 13);
   const a = Math.floor(n / PAR_ARC), l = n % PAR_ARC;   // a = numéro d'arc (0, 1 ou 2), l = numéro du niveau dans l'arc
   const g = Array.from({ length: 11 }, (_, r) => Array(20).fill(r == 10 ? "#" : "."));   // un sol tout plat
@@ -71,8 +74,48 @@ function genererNiveau(n) {
   }
   const e = [15, 17, 19][Math.floor(alea() * 3)];       // la sortie est toujours dans la zone de droite
   g[9][e] = "E";
-  if (a >= 1 && alea() < 0.5) g[9][[15, 17, 19].filter(x => x != e)[Math.floor(alea() * 2)]] = "X";   // une fausse porte
-  return { g, folle: l >= 2 && alea() < 0.15 + n / 29 * 0.65 };    // la porte voleuse : de plus en plus fréquente
+  // la porte voleuse : de plus en plus fréquente. Elle disparaît puis revient ailleurs (1 à 2 fois). Jamais de copie ni de fausse porte.
+  return { g, folle: l >= 2 && alea() < 0.15 + n / 29 * 0.65, deplacements: 1 + Math.floor(alea() * 2) };
+}
+
+// ----- ARC 4 : niveaux à DOUBLE SAUT (gouffres de 5-6 cases, murs de 4 cases, 4 à 6 piques d'affilée...) -----
+// Tous ces obstacles sont IMPOSSIBLES avec un seul saut : il faut appuyer une 2e fois sur saut en l'air.
+function genererNiveauDouble(n) {
+  const alea = ALEATOIRE_A_CHAQUE_ESSAI ? Math.random : mulberry32(n * 7919 + 13);
+  const l = n % PAR_ARC;
+  const g = Array.from({ length: 11 }, (_, r) => Array(20).fill(r == 10 ? "#" : "."));
+  g[9][1] = "P";
+  const e = [17, 19][Math.floor(alea() * 2)];                 // la sortie est loin : il y a de la place pour plusieurs pièges
+  const limite = e - 3;                                        // les pièges s'arrêtent 3 cases avant la porte
+  const types = ["gouffre", "murHaut", "piques", "piques", "gouffre", "cache"];
+  if (l >= 1) types.push("chasseur", "plafond", "vide");
+  if (l >= 3) types.push("faux", "fantome", "murHaut", "murHaut");
+  if (l >= 5) types.push("chasseur2", "gouffre", "piques", "plafond2");
+  const gros = ["gouffre", "piques", "murHaut"], fosses = ["vide", "faux"];
+  const nb = 2 + Math.floor(l / 2);                            // de 2 pièges (niveau 1) à 6 pièges (niveau 10)
+  let c = 3 + Math.floor(alea() * 2), besoinDouble = false;   // besoinDouble = le niveau contient un piège impossible en un seul saut
+  for (let i = 0, essais = 0; i < nb && essais < 25; essais++) {
+    const t = types[Math.floor(alea() * types.length)];
+    const gouf = 5 + (l >= 4 && alea() < 0.5 ? 1 : 0), piq = 4 + Math.floor(alea() * (l >= 4 ? 3 : 2));
+    const w = { gouffre: gouf, murHaut: 1, piques: piq, cache: 2, chasseur: 1, chasseur2: 4, plafond: 1, plafond2: 3, vide: 3, faux: 4, fantome: 1 }[t];
+    if (c + w > limite) continue;                              // pas assez de place : on tente un autre piège
+    if (gros.includes(t)) besoinDouble = true;                 // gouffre, mur haut et longues rangées de piques = double saut obligatoire
+    if (t == "gouffre") for (let k = 0; k < w; k++) g[10][c + k] = ".";
+    if (t == "murHaut") for (let r = 6; r < 10; r++) g[r][c] = "#";
+    if (t == "piques") for (let k = 0; k < w; k++) g[9][c + k] = "^";
+    if (t == "cache") { g[9][c] = "s"; g[9][c + 1] = "s"; }
+    if (t == "chasseur") g[9][c] = "m";
+    if (t == "chasseur2") { g[9][c] = "m"; g[9][c + 3] = "m"; }
+    if (t == "plafond") g[2][c] = "d";
+    if (t == "plafond2") { g[2][c] = "d"; g[2][c + 2] = "d"; }
+    if (t == "vide") for (let k = 0; k < w; k++) g[10][c + k] = "v";
+    if (t == "faux") for (let k = 0; k < w; k++) g[10][c + k] = "f";
+    if (t == "fantome") for (let r = 5; r < 10; r++) g[r][c] = "g";
+    c += w + (gros.includes(t) ? 2 : (l >= 5 ? 1 : 2)) + (fosses.includes(t) ? 1 : 0);   // de moins en moins de place pour atterrir
+    i++;
+  }
+  g[9][e] = "E";
+  return { g, double: besoinDouble, folle: l >= 1 && alea() < 0.5 + l * 0.05, deplacements: 2 + (l >= 5 ? 1 : 0) + Math.floor(alea() * 2) };
 }
 
 // ===== PARTIE 4 : LES VARIABLES (la "mémoire" du jeu) =====
@@ -100,7 +143,7 @@ function terminerCourse() {
   derniereEntree = { pseudo, temps: dernierTemps, arc: arcActuel };
   classement.push(derniereEntree);
   classement.sort((a, b) => a.temps - b.temps);          // le plus petit temps en premier
-  classement = [0, 1, 2].flatMap(a => classement.filter(e => e.arc == a).slice(0, 10));   // 10 meilleurs par arc
+  classement = [0, 1, 2, 3].flatMap(a => classement.filter(e => e.arc == a).slice(0, 10));   // 10 meilleurs par arc
   arcVue = arcActuel;
   localStorage.setItem("planetDevilClassement2", JSON.stringify(classement));
   course = false; finCourse = true; vSave++;
@@ -162,11 +205,12 @@ function poser(r, c, ch) { grille[r][c] = ch; grilleV++; }   // change une case 
 function chargerNiveau(n) {
   niveau = n; genId++;
   const gen = genererNiveau(n);                  // le niveau est fabriqué au hasard
-  grille = gen.g; porteFolle = gen.folle; timerPorte = 0; portesFaites = false;
+  grille = gen.g; porteFolle = gen.folle; timerPorte = 0; portesFaites = false; portesRestantes = gen.folle ? gen.deplacements : 0;
+  doubleSaut = !!gen.double;                     // le double saut n'existe QUE dans les niveaux qui en ont besoin
   mobiles = [];
   drops = [];
   pour((r, c, ch) => {
-    if (ch == "P") { joueur = { x: c * T + 9, y: r * T + 10, vx: 0, vy: 0, auSol: false, dir: 1, squash: 0, air: 0 }; grille[r][c] = "."; }
+    if (ch == "P") { joueur = { x: c * T + 9, y: r * T + 10, vx: 0, vy: 0, auSol: false, dir: 1, squash: 0, air: 0, sautAvant: false, double: false, tour: 0 }; grille[r][c] = "."; }
     if (ch == "m") { mobiles.push({ x: c * T, y: r * T, actif: false }); grille[r][c] = "."; }
     if (ch == "d") { drops.push({ x: c * T, y: r * T, vy: 0, f: 0 }); grille[r][c] = "."; }
   });
@@ -240,7 +284,11 @@ function mettreAJour() {
   frames++;                                // le chrono démarre tout de suite, dès que le niveau commence
   j.vx = dir * VITESSE;
   if (dir) j.dir = dir;
+  const appui = !!sauter && !j.sautAvant; j.sautAvant = !!sauter;   // "appui" = la touche vient d'être enfoncée
   if (sauter && j.auSol) { j.vy = SAUT; explosion(j.x + 11, j.y + 30, 5, "#22d3ee"); }
+  else if (doubleSaut && appui && j.air >= 6 && !j.double) {        // DOUBLE SAUT : 2e impulsion en l'air (1 seule par saut)
+    j.vy = SAUT; j.double = true; j.tour = 18; explosion(j.x + 11, j.y + 30, 10, "#7cf0ff");
+  }
   j.vy += GRAVITE;
 
   // --- 7b. Déplacer + collisions (d'abord en x, ensuite en y) ---
@@ -255,8 +303,9 @@ function mettreAJour() {
     j.vy = 0;
   }
   // Posé au sol, le perso touche le sol 1 image sur 2 : on compte donc les images passées EN L'AIR (j.air) pour détecter un vrai saut
-  if (j.auSol) { if (j.air >= 4) { j.squash = 8; explosion(j.x + 11, j.y + 30, 4, "#8a7aa0"); } j.air = 0; } else j.air++;   // atterrissage : écrasement + poussière
+  if (j.auSol) { j.double = false; if (j.air >= 4) { j.squash = 8; explosion(j.x + 11, j.y + 30, 4, "#8a7aa0"); } j.air = 0; } else j.air++;   // atterrissage : écrasement + poussière
   if (j.squash > 0) j.squash--;
+  if (j.tour > 0) j.tour--;
   if (j.y > 460) mourir();                 // tombé dans la lave
 
   // --- 7c. Faux sol : disparaît quand on marche dessus ---
@@ -288,15 +337,17 @@ function mettreAJour() {
       if (touche(j.x, j.y, 22, 30, d.x + 8, d.y, 24, 28)) return mourir("Ça tombe du plafond !");
     }
   }
-  // --- La porte voleuse : elle disparaît quand tu t'approches, puis 3 portes reviennent (une seule est la vraie !) ---
+  // --- La porte voleuse : elle disparaît quand tu t'approches, puis REVIENT à une autre place (toujours une seule porte !) ---
   const ce = grille[9].indexOf("E");
-  if (porteFolle && !portesFaites && !timerPorte && ce >= 0 && Math.abs(j.x - ce * T) < 170) {
-    poser(9, ce, "."); explosion(ce * T + 20, 9 * T + 20, 25, "#22d3ee"); timerPorte = 45;
+  if (porteFolle && portesRestantes > 0 && !timerPorte && ce >= 0 && Math.abs(j.x - ce * T) < 170) {
+    poser(9, ce, "."); explosion(ce * T + 20, 9 * T + 20, 25, "#22d3ee"); timerPorte = 45; portesRestantes--; derniereCol = ce;
   }
   if (timerPorte > 0 && --timerPorte == 0) {
-    const vraie = Math.floor(Math.random() * 3);
-    [15, 17, 19].forEach((c, i) => { poser(9, c, i == vraie ? "E" : "X"); explosion(c * T + 20, 9 * T + 20, 15, "#22d3ee"); });
-    portesFaites = true;
+    const ok = [];                                // places possibles : sol libre, loin de toi, pas près d'un pique qui fonce
+    for (let c = 4; c < 20; c++)
+      if (c != derniereCol && grille[9][c] == "." && grille[10][c] == "#" && Math.abs(c * T + 20 - (j.x + 11)) > 200 && mobiles.every(m => Math.abs(m.x - c * T) > 90)) ok.push(c);
+    const nc = ok.length ? ok[Math.floor(Math.random() * ok.length)] : derniereCol;
+    poser(9, nc, "E"); explosion(nc * T + 20, 9 * T + 20, 20, "#22d3ee");
   }
 
   // --- 7e. Piques qui bougent : ils foncent vers toi quand tu es proche ---
@@ -331,10 +382,11 @@ const K = 800 / 826;
 const FONT = '"Chakra Petch","Trebuchet MS",sans-serif';
 const ETOILES = Array.from({ length: 40 }, () => [Math.random() * 826, Math.random() * 454, 1 + Math.random() * 1.5]);
 const MOTS = ["Réveil brutal", "Le sol ment", "La croûte craque", "Tout se mélange", "Dernière ascension", "Murs menteurs", "Double danger", "Le vide", "Escalier fantôme", "Le grand saut"];
-const NOMS = Array.from({ length: 30 }, (_, n) => MOTS[n % 10]);
-const ARCS = ["PARIS EN RUINE", "TOKYO EN FEU", "BANQUISE FRACTURÉE"];
-const ARCS_SOUS = ["Nuit de zinc et lave bleue", "Néons sous les cendres du Fuji", "Station polaire sous les aurores"];
-const VIES_MAX = [3, 4, 5];                      // plus on avance dans les arcs, plus on peut avoir de vies
+const MOTS2 = ["Premier envol", "Le gouffre", "Rebond mortel", "Mur de verre", "Pluie de piques", "Le grand écart", "Sauts en chaîne", "Ciel piégé", "Dernier souffle", "Apothéose"];
+const NOMS = Array.from({ length: 40 }, (_, n) => n < 30 ? MOTS[n % 10] : MOTS2[n % 10]);
+const ARCS = ["PARIS EN RUINE", "TOKYO EN FEU", "BANQUISE FRACTURÉE", "ORBITE BRISÉE"];
+const ARCS_SOUS = ["Nuit de zinc et lave bleue", "Néons sous les cendres du Fuji", "Station polaire sous les aurores", "Double saut · pièges mortels"];
+const VIES_MAX = [3, 4, 5, 5];                      // plus on avance dans les arcs, plus on peut avoir de vies
 // Le look de chaque arc : décor (ciel, liquide), blocs, piques et HUD
 const THEMES = [
   { ciel: ["#0b1530", "#0b142e"], lave: "#19c8f0", corps: "#0f1a3a", dessus: "#c99a3c", reflet: "#f6c244", pique: "#ff6fae",
@@ -342,9 +394,12 @@ const THEMES = [
   { ciel: ["#1e1034", "#1c1032"], lave: "#ff5a7a", corps: "#2a1034", dessus: "#b8554a", reflet: "#ff8a7a", pique: "#ffb347",
     fond: "rgba(34,10,40,.82)", bord: "#c0654f", timer: "#f6c244", coeurs: ["#f6c244", "#ff6fae"], mort: "#ff5a8a", ok: "#22d3ee" },
   { ciel: ["#071e24", "#071c23"], lave: "#2aa89a", corps: "#0e2a30", dessus: "#4fc4b4", reflet: "#c8fff0", pique: "#e6fbff",
-    fond: "rgba(6,30,36,.82)", bord: "#3fc0b0", timer: "#fff3d0", coeurs: ["#2fe6d0", "#7ae8ff"], mort: "#9ab8c8", ok: "#c8f04a" }
+    fond: "rgba(6,30,36,.82)", bord: "#3fc0b0", timer: "#fff3d0", coeurs: ["#2fe6d0", "#7ae8ff"], mort: "#9ab8c8", ok: "#c8f04a" },
+  { ciel: ["#12081c", "#12081c"], lave: "#b44cff", corps: "#1c1030", dessus: "#8a5cff", reflet: "#d9c2ff", pique: "#ff4d6d",
+    fond: "rgba(20,8,34,.82)", bord: "#9b6bff", timer: "#e9d8ff", coeurs: ["#b44cff", "#ff6fae"], mort: "#ff5a8a", ok: "#7cf0ff" }
 ];
 let arc = 0, arcActuel = 0, choixArc = 0, arcVue = 0, derniereEntree = null;   // arc = celui affiché sur la carte
+let portesRestantes = 0, derniereCol = 0, doubleSaut = false;
 let porteFolle = false, timerPorte = 0, portesFaites = false, messageMort = "Piège !";   // portes qui disparaissent / fausses portes
 let coeurs = [], drops = [], recompense = "";   // coeurs bonus ramassables et message de récompense
 const NOEUDS = Array.from({ length: PAR_ARC }, (_, l) => [54 + l * 78, 232 + Math.sin(l * 1.3) * 45]);   // position des niveaux sur la carte
@@ -413,7 +468,26 @@ function fondEcran() {                           // fond violet des menus (dessi
 }
 // Décor des niveaux : ciel violet, planète fissurée, montagnes, lave
 const FONDS_CUITS = [];
+function fondProcedural() {                      // décor de l'arc 4, dessiné par le code (pas d'image)
+  const cv = nouveauCanvas(840, 356), g = cv.getContext("2d"), a = mulberry32(42);
+  const d = g.createLinearGradient(0, 0, 0, 356); d.addColorStop(0, "#12081c"); d.addColorStop(0.6, "#2a1052"); d.addColorStop(1, "#1a0a30");
+  g.fillStyle = d; g.fillRect(0, 0, 840, 356);
+  g.fillStyle = "rgba(255,255,255,.55)"; for (let i = 0; i < 70; i++) g.fillRect(a() * 840, a() * 300, 1 + a() * 1.6, 1 + a() * 1.6);
+  const p = g.createRadialGradient(610, 110, 10, 610, 110, 75); p.addColorStop(0, "#b44cff"); p.addColorStop(1, "#4a1a8a");
+  g.fillStyle = p; g.beginPath(); g.arc(610, 110, 70, 0, 6.283); g.fill();
+  g.strokeStyle = "rgba(124,240,255,.55)"; g.lineWidth = 5; g.beginPath(); g.ellipse(610, 110, 120, 26, -0.35, 0, 6.283); g.stroke();
+  g.fillStyle = "#1d0f3a";
+  [[120, 90, 34], [250, 160, 22], [420, 60, 28], [740, 210, 30]].forEach(([x, y, r]) => {   // rochers qui flottent
+    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x - r * 0.4, y - r * 0.6); g.lineTo(x + r * 0.6, y - r * 0.5); g.lineTo(x + r, y + r * 0.1); g.lineTo(x + r * 0.1, y + r * 0.9); g.closePath(); g.fill();
+  });
+  g.fillStyle = "#150a28"; g.beginPath(); g.moveTo(0, 356);
+  for (let x = 0; x <= 840; x += 60) g.lineTo(x, 270 + Math.sin(x * 0.02) * 25 + (x / 60 % 2) * 22);
+  g.lineTo(840, 356); g.fill();
+  g.fillStyle = "rgba(0,0,0,.2)"; g.fillRect(0, 0, 840, 356);
+  return cv;
+}
 function fondCuit(a) {                           // l'illustration + son assombrissement, fabriqués une seule fois
+  if (a == 3 && !IMAGES.fond3) return FONDS_CUITS[3] || (FONDS_CUITS[3] = fondProcedural());
   const img = IMAGES["fond" + a];
   if (!img || !img.complete || !img.naturalWidth) return null;
   if (!FONDS_CUITS[a]) {
@@ -464,6 +538,7 @@ function dessinerJoueur(t) {                     // le personnage choisi, avec s
   } else if (j.air >= 3) {                       // en l'air : étiré quand il monte, aplati quand il descend
     const v = Math.max(-1, Math.min(1, -j.vy / 11));
     sy = 1 + 0.13 * v; sx = 1 - 0.08 * v; rot = j.dir * Math.max(-0.12, Math.min(0.12, j.vy * 0.012));
+    if (j.tour > 0) rot = j.dir * (1 - j.tour / 18) * 6.283;   // double saut : un salto complet
   } else if (j.vx != 0) {                        // il court : petits rebonds, penché vers l'avant
     const c = t * 15;
     dy = -Math.abs(Math.sin(c)) * 2.6; rot = j.dir * 0.07 + Math.sin(c) * 0.05;
@@ -478,7 +553,9 @@ function dessinerJoueur(t) {                     // le personnage choisi, avec s
   }
   if (!img) { ctx.fillStyle = "#ff6a2b"; ctx.fillRect(j.x, j.y + 6, 22, 24); return; }   // pas encore chargé
   ctx.save();
-  ctx.translate(cx, pieds + dy); ctx.rotate(rot); ctx.scale(sx * j.dir, sy);   // dir = -1 retourne le personnage vers la gauche
+  ctx.translate(cx, pieds + dy);
+  if (j.tour > 0 && timerFin == 0) { ctx.translate(0, -img.height / 2); ctx.rotate(rot); ctx.translate(0, img.height / 2); } else ctx.rotate(rot);   // le salto tourne autour du milieu du corps
+  ctx.scale(sx * j.dir, sy);   // dir = -1 retourne le personnage vers la gauche
   ctx.drawImage(img, -img.width / 2, -img.height);
   ctx.restore();
 }
@@ -519,6 +596,10 @@ function dessinerHUD() {
   ctx.save(); ctx.scale(K, K);
   texte((frames / 60).toFixed(2) + " s", 414, 52, 30, H.timer, "center", true);            // seuls les chronos sont redessinés à chaque image
   texte(course ? "⏱ COURSE " + (totalFrames / 60).toFixed(2) + " s" : meilleurs[niveau] ? "RECORD " + meilleurs[niveau].toFixed(2) + " s" : "⏱ EN COURS", 414, 71, 10.5, "#fff", "center", true, 1);
+  if (doubleSaut && frames < 150) {              // rappel au début des niveaux de l'arc 4
+    ctx.globalAlpha = Math.min(1, (150 - frames) / 40);
+    texte("DOUBLE SAUT : appuie une 2e fois en l'air !", 413, 108, 13, H.ok, "center", true); ctx.globalAlpha = 1;
+  }
   if (timerMort > 0) carteMessage(256, 150, 314, 84, H.mort, "⚠", "Mort à " + derniereMort.toFixed(2) + " s", messageMort);
   if (timerFin > 0) {
     carteMessage(231, 130, 364, 92, H.ok, "★", "Niveau terminé !", meilleurs[niveau] == frames / 60 ? "Nouveau record !" : "Record : " + meilleurs[niveau].toFixed(2) + " s");
@@ -571,7 +652,7 @@ function dessinerMenuBrut() {
   if (sauvegarde) texte("Sauvegarde : " + sauvegarde.pseudo + " · Niveau " + sauvegarde.debloque, 466, 392, 11.5, "#c9b8d8");
   ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(466, 404, 306, 1);
   texte("PLANÈTE EN RUPTURE", 466, 425, 9, "#9a88b0", "left", true, 2);
-  texte("v5.4", 772, 425, 11, "#fff", "right", true);
+  texte("v5.7", 772, 425, 11, "#fff", "right", true);
   ctx.restore();
 }
 function dessinerMenu(t) {
@@ -661,25 +742,26 @@ function dessinerClassementBrut(t) {
 function dessinerArcsBrut(t) {
   ctx.save(); ctx.scale(K, K); fondEcran();
   texte("← MENU", 27, 36, 12, "#fff", "left", true, 1.5);
-  texte("UNIVERS / 03 ARCS", 48, 69, 11, "#22d3ee", "left", true, 2);
+  texte("UNIVERS / 04 ARCS", 48, 69, 11, "#22d3ee", "left", true, 2);
   texte("Choisis un arc", 47, 112, 36, "#fff", "left", true);
   ARCS.forEach((nom, a) => {
-    const x = 45 + a * 246, ferme = a * PAR_ARC >= debloque, sel = a == choixArc, H = THEMES[a], img = IMAGES["fond" + a];
+    const x = 45 + a * 186, m = x + 88, ferme = a * PAR_ARC >= debloque, sel = a == choixArc, H = THEMES[a];
+    const img = IMAGES["fond" + a] || (a == 3 ? fondCuit(3) : null);
     const finis = Object.keys(meilleurs).filter(n => n >= a * PAR_ARC && n < a * PAR_ARC + PAR_ARC).length;
     if (sel) { ctx.shadowColor = H.bord; ctx.shadowBlur = 18; }
-    boite(x, 150, 230, 250, 14, "rgba(24,12,38,.9)", sel ? H.bord : "rgba(255,255,255,.18)", 2);
+    boite(x, 150, 176, 250, 14, "rgba(24,12,38,.9)", sel ? H.bord : "rgba(255,255,255,.18)", 2);
     ctx.shadowBlur = 0;
-    ctx.save(); ctx.beginPath(); ctx.roundRect(x + 10, 162, 210, 116, 10); ctx.clip();               // l'illustration de l'arc
-    ctx.fillStyle = H.ciel[1]; ctx.fillRect(x + 10, 162, 210, 116);
-    if (img && img.complete) ctx.drawImage(img, 100, 0, 640, 356, x + 10, 162, 210, 116);
-    if (ferme) { ctx.fillStyle = "rgba(10,5,20,.7)"; ctx.fillRect(x + 10, 162, 210, 116); }
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x + 10, 162, 156, 116, 10); ctx.clip();               // l'illustration de l'arc
+    ctx.fillStyle = H.ciel[1]; ctx.fillRect(x + 10, 162, 156, 116);
+    if (img && img.complete !== false) ctx.drawImage(img, 180, 0, 480, 356, x + 10, 162, 156, 116);
+    if (ferme) { ctx.fillStyle = "rgba(10,5,20,.7)"; ctx.fillRect(x + 10, 162, 156, 116); }
     ctx.restore();
-    if (ferme) texte("🔒", x + 115, 232, 30, "#fff", "center");
-    texte("ARC 0" + (a + 1), x + 115, 298, 10, H.ok, "center", true, 2);
-    texte(nom, x + 115, 320, 15, ferme ? "#8a7aa0" : "#fff", "center", true);
-    texte(ARCS_SOUS[a], x + 115, 340, 10.5, "#c9b8d8", "center");
-    texte(String(finis).padStart(2, "0") + " / " + PAR_ARC, x + 115, 372, 22, ferme ? "#6a5a80" : H.timer, "center", true);
-    texte(ferme ? "VERROUILLÉ" : finis == PAR_ARC ? "TERMINÉ" : "♥ max " + VIES_MAX[a] + " vies", x + 115, 392, 9.5, "#c9b8d8", "center", true, 1.5);
+    if (ferme) texte("🔒", m, 232, 30, "#fff", "center");
+    texte("ARC 0" + (a + 1), m, 298, 10, H.ok, "center", true, 2);
+    texte(nom, m, 320, 12.5, ferme ? "#8a7aa0" : "#fff", "center", true);
+    texte(ARCS_SOUS[a], m, 340, 9, "#c9b8d8", "center");
+    texte(String(finis).padStart(2, "0") + " / " + PAR_ARC, m, 372, 22, ferme ? "#6a5a80" : H.timer, "center", true);
+    texte(ferme ? "VERROUILLÉ" : finis == PAR_ARC ? "TERMINÉ" : "♥ max " + VIES_MAX[a] + " vies", m, 392, 9.5, "#c9b8d8", "center", true, 1.5);
   });
   texte("← → choisir    Entrée = ouvrir    Échap = menu", 413, 436, 10.5, "#9a88b0", "center");
   ctx.restore();
@@ -771,7 +853,7 @@ document.addEventListener("keydown", e => {
   }
   if (scene == "arcs") {
     e.preventDefault();
-    if (e.code == "ArrowRight") choixArc = Math.min(choixArc + 1, 2);
+    if (e.code == "ArrowRight") choixArc = Math.min(choixArc + 1, 3);
     if (e.code == "ArrowLeft") choixArc = Math.max(choixArc - 1, 0);
     if (e.code == "Enter" || e.code == "Space") ouvrirArc(choixArc);
     if (e.code == "Escape") { scene = "menu"; optionMenu = 0; }
@@ -789,7 +871,7 @@ document.addEventListener("keydown", e => {
     return;
   }
   if (scene == "classement") {
-    if (e.code == "ArrowRight") arcVue = Math.min(arcVue + 1, 2);
+    if (e.code == "ArrowRight") arcVue = Math.min(arcVue + 1, 3);
     if (e.code == "ArrowLeft") arcVue = Math.max(arcVue - 1, 0);
     if (e.code == "Escape" || e.code == "Enter" || e.code == "Space") { e.preventDefault(); scene = "menu"; optionMenu = 0; }
     return;
@@ -833,7 +915,7 @@ canvas.addEventListener("click", e => {
   }
   if (scene == "arcs") {
     if (x < 140 && y < 45) { scene = "menu"; optionMenu = 0; return; }
-    [0, 1, 2].forEach(a => { if (x > 45 + a * 246 && x < 275 + a * 246 && y > 150 && y < 400) { if (choixArc == a) ouvrirArc(a); else choixArc = a; } });
+    [0, 1, 2, 3].forEach(a => { if (x > 45 + a * 186 && x < 221 + a * 186 && y > 150 && y < 400) { if (choixArc == a) ouvrirArc(a); else choixArc = a; } });
     return;
   }
   if (scene == "carte") {
